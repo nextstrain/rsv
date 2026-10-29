@@ -40,6 +40,11 @@ def get_cds(build_name):
     return [cds] if isinstance(cds, str) else cds
 
 
+def get_all_cds():
+    """All CDSs translated by Nextclade across builds to run."""
+    return list(dict.fromkeys(cds for build_name in config["builds_to_run"] for cds in get_cds(build_name)))
+
+
 def get_build_gene(build_name):
     """CDS whose region is used for single-gene builds."""
     if build_name == "genome":
@@ -50,19 +55,26 @@ def get_build_gene(build_name):
     return cds[0]
 
 
+def get_pre_subsample_alignment(w):
+    if w.build_name == "genome":
+        return build_dir + f"/{w.a_or_b}/sequences_aligned.fasta"
+    else:
+        return rules.cut.output.slicedalignment
+
+
 rule index_sequences:
     """
     Creating an index of sequence composition for filtering.
     """
     input:
-        sequences="results/{a_or_b}/sequences_filtered.fasta",
+        sequences=get_pre_subsample_alignment,
     output:
         sequence_index=build_dir
-        + "/{a_or_b}/sequence_index.tsv",
+        + "/{a_or_b}/{build_name}/sequence_index.tsv",
     log:
-        "logs/index_sequences_{a_or_b}.txt"
+        "logs/index_sequences_{a_or_b}_{build_name}.txt"
     benchmark:
-        "benchmarks/index_sequences_{a_or_b}.txt"
+        "benchmarks/index_sequences_{a_or_b}_{build_name}.txt"
     shell:
         r"""
         exec &> >(tee {log:q})
@@ -118,9 +130,35 @@ rule gene_dataset:
         """
 
 
+rule cut:
+    wildcard_constraints:
+        build_name="|".join(b for b in config["cds"] if b != "genome"),
+    input:
+        oldalignment=build_dir + "/{a_or_b}/sequences_aligned.fasta",
+        dataset=rules.get_nextclade_dataset.output.dataset,
+    output:
+        slicedalignment=build_dir + "/{a_or_b}/{build_name}/sequences_aligned.fasta",
+    log:
+        "logs/cut_{a_or_b}_{build_name}.txt"
+    benchmark:
+        "benchmarks/cut_{a_or_b}_{build_name}.txt"
+    params:
+        gene=lambda w: get_build_gene(w.build_name),
+    shell:
+        r"""
+        exec &> >(tee {log:q})
+
+        python scripts/cut.py \
+            --oldalignment {input.oldalignment} \
+            --slicedalignment {output.slicedalignment} \
+            --nextclade-dataset {input.dataset} \
+            --gene {params.gene}
+        """
+
+
 rule subsample:
     input:
-        sequences="results/{a_or_b}/sequences_filtered.fasta",
+        sequences=get_pre_subsample_alignment,
         metadata="results/{a_or_b}/metadata_filtered.tsv",
         sequence_index=rules.index_sequences.output,
         config="results/{a_or_b}/{build_name}/{resolution}/subsample_config.yaml",
@@ -133,6 +171,7 @@ rule subsample:
         "benchmarks/subsample_{a_or_b}_{build_name}_{resolution}.txt",
     params:
         strain_id=config["strain_id_field"],
+    # TODO: support configuration of threads/--nthreads
     shell:
         r"""
         exec &> >(tee {log:q})
@@ -183,7 +222,7 @@ rule filter_for_f_antibody_escape:
         sequences="results/{a_or_b}/sequences_filtered.fasta",
         metadata="results/{a_or_b}/metadata_filtered.tsv",
     output:
-        sequences=build_dir + "/{a_or_b}/{build_name}/{resolution}/pre_subsample/filtered_for_alignment.fasta",
+        sequences=build_dir + "/{a_or_b}/{build_name}/{resolution}/pre_subsample/filtered.fasta",
     log:
         "logs/filter_for_f_antibody_escape_{a_or_b}_{build_name}_{resolution}.txt"
     benchmark:
@@ -208,35 +247,27 @@ rule filter_for_f_antibody_escape:
         """
 
 
-rule align_pre_subsample_sequences:
+rule filter_f_translations:
     """
-    Aligning all pre-subsampled quality-filtered sequences
+    Filtering F translations to pre-subsampled quality-filtered sequences
     """
     input:
-        sequences=rules.filter_for_f_antibody_escape.output.sequences,
-        dataset=rules.get_nextclade_dataset.output.dataset,
+        translations_done=build_dir + "/{a_or_b}/translations.done",
+        filtered_sequences=rules.filter_for_f_antibody_escape.output.sequences,
     output:
-        alignment=build_dir + "/{a_or_b}/{build_name}/{resolution}/pre_subsample/sequences.aligned.fasta",
-        translations=directory(build_dir + "/{a_or_b}/{build_name}/{resolution}/pre_subsample/translations"),
-        translations_done=build_dir + "/{a_or_b}/{build_name}/{resolution}/pre_subsample/translations.done",
-    params:
-        # only F translations are needed to score antibody escape
-        genes="F",
-    threads: 8
+        f_sequences=build_dir
+        + "/{a_or_b}/{build_name}/{resolution}/pre_subsample/translations/F.fasta",
     log:
-        "logs/align_pre_subsample_sequences_{a_or_b}_{build_name}_{resolution}.txt"
+        "logs/filter_f_translations_{a_or_b}_{build_name}_{resolution}.txt"
     benchmark:
-        "benchmarks/align_pre_subsample_sequences_{a_or_b}_{build_name}_{resolution}.txt"
+        "benchmarks/filter_f_translations_{a_or_b}_{build_name}_{resolution}.txt"
+    params:
+        f_translations=lambda w: f"results/{w.a_or_b}/translations/F.fasta",
     shell:
         r"""
         exec &> >(tee {log:q})
 
-        nextclade3 run -j {threads}\
-            {input.sequences} \
-            -D {input.dataset} \
-            --output-fasta {output.alignment} \
-            --cds-selection {params.genes} \
-            --output-translations "{output.translations}/{{cds}}.fasta" && touch {output.translations_done}
+        seqkit grep -f <(seqkit seq -n -i {input.filtered_sequences}) {params.f_translations} > {output.f_sequences}
         """
 
 
@@ -245,7 +276,7 @@ rule score_pre_subsample_f_proteins:
     Computing F protein DMS scores for pre-subsampled sequences
     """
     input:
-        translations_done=rules.align_pre_subsample_sequences.output.translations_done,
+        f_sequences=rules.filter_f_translations.output.f_sequences,
         dms_scores=config["f_dms_data"],
     output:
         scores=build_dir + "/{a_or_b}/{build_name}/{resolution}/pre_subsample/f_protein_scores.tsv",
@@ -254,7 +285,6 @@ rule score_pre_subsample_f_proteins:
     benchmark:
         "benchmarks/score_pre_subsample_f_proteins_{a_or_b}_{build_name}_{resolution}.txt"
     params:
-        f_sequences=lambda w: build_dir + f"/{w.a_or_b}/{w.build_name}/{w.resolution}/pre_subsample/translations/F.fasta",
         dms_antibodies=lambda w: " ".join(shlex.quote(ab) for ab in config["f_dms_antibodies"]),
         only_positive_escape=config["dms_only_positive_escape"],
     shell:
@@ -262,7 +292,7 @@ rule score_pre_subsample_f_proteins:
         exec &> >(tee {log:q})
 
         python scripts/score_f_sequences.py fasta \
-            --sequences {params.f_sequences} \
+            --sequences {input.f_sequences} \
             --dms-scores {input.dms_scores} \
             --output {output.scores} \
             --dms-antibodies {params.dms_antibodies} \
@@ -305,7 +335,7 @@ rule enrich_antibody_escape:
         antibody="|".join(re.escape(antibody) for antibody in config["f_dms_antibodies"]),
         scoretype="total_escape|max_escape",
     input:
-        sequences="results/{a_or_b}/sequences_filtered.fasta",
+        sequences=rules.cut.output.slicedalignment,
         metadata=rules.add_f_scores_to_pre_subsample_metadata.output.enhanced_metadata,
     output:
         sequences=build_dir + "/{a_or_b}/{build_name}/{resolution}/filtered_{antibody}_{scoretype}.fasta"
@@ -337,23 +367,24 @@ rule enrich_antibody_escape:
         """
 
 
-rule genome_align:
+rule nextclade_align:
     """
     Aligning sequences to the reference and translating CDSs with Nextclade
     """
     input:
-        sequences=rules.combine_samples.output.sequences,
+        sequences="results/{a_or_b}/sequences_filtered.fasta",
         dataset=rules.get_nextclade_dataset.output.dataset,
     output:
-        alignment=build_dir + "/{a_or_b}/{build_name}/{resolution}/sequences.aligned.fasta",
-        translations=directory(build_dir + "/{a_or_b}/{build_name}/{resolution}/translations"),
+        alignment=build_dir + "/{a_or_b}/sequences_aligned.fasta",
+        translations=directory(build_dir + "/{a_or_b}/translations"),
+        translations_done=build_dir + "/{a_or_b}/translations.done",
     params:
-        genes=lambda w: ",".join(get_cds(w.build_name)),
-    threads: 4
+        genes=",".join(get_all_cds()),
+    threads: max(1, workflow.cores // len(config["subtypes"]))  # divide threads amongst subtypes
     log:
-        "logs/genome_align_{a_or_b}_{build_name}_{resolution}.txt"
+        "logs/nextclade_align_{a_or_b}.txt"
     benchmark:
-        "benchmarks/genome_align_{a_or_b}_{build_name}_{resolution}.txt"
+        "benchmarks/nextclade_align_{a_or_b}.txt"
     shell:
         r"""
         exec &> >(tee {log:q})
@@ -363,22 +394,22 @@ rule genome_align:
             -D {input.dataset} \
             --output-fasta {output.alignment} \
             --cds-selection {params.genes:q} \
-            --output-translations "{output.translations}/{{cds}}.fasta"
+            --output-translations "{output.translations}/{{cds}}.fasta" && touch {output.translations_done}
         """
 
 
 # cut out the G-Gene for alignment refinement
-rule cut:
+rule cut_G:
     input:
-        oldalignment=rules.genome_align.output.alignment,
+        oldalignment=build_dir + "/{a_or_b}/genome/{resolution}/filtered.fasta",
         dataset=rules.get_nextclade_dataset.output.dataset,
     output:
         slicedalignment=build_dir
-        + "/{a_or_b}/{build_name}/{resolution}/{gene}_slicedalignment.fasta",
+        + "/{a_or_b}/genome/{resolution}/G_slicedalignment.fasta",
     log:
-        "logs/cut_{a_or_b}_{build_name}_{resolution}_{gene}.txt"
+        "logs/cut_{a_or_b}_genome_{resolution}_G.txt"
     benchmark:
-        "benchmarks/cut_{a_or_b}_{build_name}_{resolution}_{gene}.txt"
+        "benchmarks/cut_{a_or_b}_genome_{resolution}_G.txt"
     shell:
         r"""
         exec &> >(tee {log:q})
@@ -387,21 +418,27 @@ rule cut:
             --oldalignment {input.oldalignment} \
             --slicedalignment {output.slicedalignment} \
             --nextclade-dataset {input.dataset} \
-            --gene {wildcards.gene}
+            --gene G
         """
 
 
 # align the G gene with mafft
-rule realign:
+rule realign_G:
+    wildcard_constraints:
+        build_name="genome|G",
     input:
-        slicedalignment=rules.cut.output.slicedalignment,
-        dataset=rules.gene_dataset.output.dataset,
+        slicedalignment=lambda w: (
+            rules.cut_G.output.slicedalignment
+            if w.build_name == "genome"
+            else rules.combine_samples.output.sequences
+        ),
+        dataset=build_dir + "/{a_or_b}/G_dataset",
     output:
-        realigned=build_dir + "/{a_or_b}/{build_name}/{resolution}/{gene}_aligned.fasta",
+        realigned=build_dir + "/{a_or_b}/{build_name}/{resolution}/G_aligned.fasta",
     log:
-        "logs/realign_{a_or_b}_{build_name}_{resolution}_{gene}.txt"
+        "logs/realign_{a_or_b}_{build_name}_{resolution}_G.txt"
     benchmark:
-        "benchmarks/realign_{a_or_b}_{build_name}_{resolution}_{gene}.txt"
+        "benchmarks/realign_{a_or_b}_{build_name}_{resolution}_G.txt"
     threads: 2
     shell:
         r"""
@@ -414,18 +451,18 @@ rule realign:
         """
 
 
-rule hybrid_align:
+rule hybrid_align_genome:
     input:
-        original=rules.genome_align.output.alignment,
-        G_alignment=build_dir + "/{a_or_b}/{build_name}/{resolution}/G_aligned.fasta",
+        original=build_dir + "/{a_or_b}/genome/{resolution}/filtered.fasta",
+        G_alignment=build_dir + "/{a_or_b}/genome/{resolution}/G_aligned.fasta",
         dataset=rules.get_nextclade_dataset.output.dataset,
     output:
         hybrid_alignment=build_dir
-        + "/{a_or_b}/{build_name}/{resolution}/hybrid_alignment.fasta",
+        + "/{a_or_b}/genome/{resolution}/hybrid_alignment.fasta",
     log:
-        "logs/hybrid_align_{a_or_b}_{build_name}_{resolution}.txt"
+        "logs/hybrid_align_genome_{a_or_b}_{resolution}.txt"
     benchmark:
-        "benchmarks/hybrid_align_{a_or_b}_{build_name}_{resolution}.txt"
+        "benchmarks/hybrid_align_genome_{a_or_b}_{resolution}.txt"
     shell:
         r"""
         exec &> >(tee {log:q})
@@ -441,15 +478,11 @@ rule hybrid_align:
 
 def get_alignment(w):
     if w.build_name == "genome":
-        return rules.hybrid_align.output.hybrid_alignment
+        return rules.hybrid_align_genome.output.hybrid_alignment
     elif w.build_name == "G":
-        return build_dir + f"/{w.a_or_b}/G/{w.resolution}/G_aligned.fasta"
+        return rules.realign_G.output.realigned
     else:
-        gene = get_build_gene(w.build_name)
-        return (
-            build_dir
-            + f"/{w.a_or_b}/{w.build_name}/{w.resolution}/{gene}_slicedalignment.fasta"
-        )
+        return rules.combine_samples.output.sequences
 
 
 def get_dataset(w):
@@ -608,7 +641,7 @@ rule ancestral:
     input:
         tree=rules.refine.output.tree,
         alignment=get_alignment,
-        translations=rules.genome_align.output.translations,
+        translations=rules.nextclade_align.output.translations,
         dataset=get_dataset,
     output:
         node_data=build_dir + "/{a_or_b}/{build_name}/{resolution}/muts.json",
