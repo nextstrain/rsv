@@ -66,7 +66,25 @@ def default_config():
             "inference": "joint",
         },
 
+        # Nextclade datasets providing the reference sequence and genome
+        # annotation. The latest version is fetched on each run.
+        "nextclade_dataset": {
+            "a": "nextstrain/rsv/a/EPI_ISL_412866",
+            "b": "nextstrain/rsv/b/EPI_ISL_1653999",
+        },
+
+        # CDSs translated by Nextclade and reconstructed by augur ancestral.
+        # Builds other than "genome" are restricted to the region of their
+        # (single) CDS.
         "cds": {
+            "F": "F",
+            "G": "G",
+            "genome": ["NS1", "NS2", "N", "P", "M", "SH", "G", "F", "M2-1", "M2-2", "L"],
+            "F-antibody-escape": "F",
+        },
+
+        # CDS used for distance maps of each build
+        "cds_distance_map": {
             "F": "F",
             "G": "G",
             "genome": "F",

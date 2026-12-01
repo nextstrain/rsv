@@ -6,6 +6,22 @@ This part of the workflow expects input files
 from augur.subsample import get_referenced_files
 
 
+def get_cds(build_name):
+    """CDSs translated by Nextclade and reconstructed by augur ancestral for a build."""
+    cds = config["cds"][build_name]
+    return [cds] if isinstance(cds, str) else cds
+
+
+def get_build_gene(build_name):
+    """CDS whose region is used for single-gene builds."""
+    if build_name == "genome":
+        raise ValueError("The genome build is not restricted to a single CDS")
+    cds = get_cds(build_name)
+    if len(cds) != 1:
+        raise InvalidConfigError(f"config.cds.{build_name} must specify a single CDS for a non-genome build")
+    return cds[0]
+
+
 rule index_sequences:
     """
     Creating an index of sequence composition for filtering.
@@ -29,30 +45,56 @@ rule index_sequences:
         """
 
 
-rule newreference:
+rule get_nextclade_dataset:
     """
-    Making new reference
+    Fetching the latest Nextclade dataset, which provides the reference
+    sequence and genome annotation for the workflow
     """
-    input:
-        oldreference="config/{a_or_b}reference.gbk",
     output:
-        newreferencegbk=build_dir
-        + "/{a_or_b}/{gene}_reference.gbk",
-        newreferencefasta=build_dir
-        + "/{a_or_b}/{gene}_reference.fasta",
+        dataset=directory(build_dir + "/{a_or_b}/nextclade_dataset"),
     log:
-        "logs/newreference_{a_or_b}_{gene}.txt"
+        "logs/get_nextclade_dataset_{a_or_b}.txt"
     benchmark:
-        "benchmarks/newreference_{a_or_b}_{gene}.txt"
+        "benchmarks/get_nextclade_dataset_{a_or_b}.txt"
+    params:
+        ds_name=lambda w: config["nextclade_dataset"][w.a_or_b],
     shell:
         r"""
         exec &> >(tee {log:q})
 
-        python scripts/newreference.py \
-            --reference {input.oldreference} \
-            --output-genbank {output.newreferencegbk} \
-            --output-fasta {output.newreferencefasta} \
-            --gene {wildcards.gene}
+        nextclade3 dataset get -n {params.ds_name:q} --output-dir {output.dataset}
+
+        # FIXME: The dataset annotation leaves the strand of CDSs unspecified
+        # ('.'), which Nextclade reads as forward but augur does not. Set it
+        # explicitly until this is resolved in augur or the dataset.
+        annotation={output.dataset}/genome_annotation.gff3
+        awk 'BEGIN {{FS=OFS="\t"}} !/^#/ && ($3=="CDS" || $3=="gene") && $7=="." {{$7="+"}} 1' \
+            "$annotation" > "$annotation.tmp"
+        mv "$annotation.tmp" "$annotation"
+        """
+
+
+rule gene_dataset:
+    """
+    Restricting the Nextclade dataset to the region of a single CDS for
+    single-gene builds
+    """
+    input:
+        dataset=rules.get_nextclade_dataset.output.dataset,
+    output:
+        dataset=directory(build_dir + "/{a_or_b}/{gene}_dataset"),
+    log:
+        "logs/gene_dataset_{a_or_b}_{gene}.txt"
+    benchmark:
+        "benchmarks/gene_dataset_{a_or_b}_{gene}.txt"
+    shell:
+        r"""
+        exec &> >(tee {log:q})
+
+        python scripts/nextclade_dataset.py \
+            --dataset {input.dataset} \
+            --cds {wildcards.gene} \
+            --output-dir {output.dataset}
         """
 
 
@@ -113,30 +155,6 @@ rule combine_samples:
         """
 
 
-rule get_nextclade_dataset:
-    """
-    fetching nextclade dataset
-    """
-    output:
-        dataset="results/nextclade_rsv-{a_or_b}.zip",
-    log:
-        "logs/get_nextclade_dataset_{a_or_b}.txt"
-    benchmark:
-        "benchmarks/get_nextclade_dataset_{a_or_b}.txt"
-    params:
-        ds_name=lambda w: (
-            "nextstrain/rsv/a/EPI_ISL_412866"
-            if w.a_or_b == "a"
-            else "nextstrain/rsv/b/EPI_ISL_1653999"
-        ),
-    shell:
-        r"""
-        exec &> >(tee {log:q})
-
-        nextclade3 dataset get -n {params.ds_name} --output-zip {output.dataset}
-        """
-
-
 rule filter_for_f_antibody_escape:
     """
     Do the quality filtering applied to each sequence set before subsampling
@@ -185,7 +203,8 @@ rule align_pre_subsample_sequences:
         translations=directory(build_dir + "/{a_or_b}/{build_name}/{resolution}/pre_subsample/translations"),
         translations_done=build_dir + "/{a_or_b}/{build_name}/{resolution}/pre_subsample/translations.done",
     params:
-        genes=lambda w: config["cds"][w.build_name],
+        # only F translations are needed to score antibody escape
+        genes="F",
     threads: 8
     log:
         "logs/align_pre_subsample_sequences_{a_or_b}_{build_name}_{resolution}.txt"
@@ -303,7 +322,7 @@ rule enrich_antibody_escape:
 
 rule genome_align:
     """
-    Aligning sequences to the reference
+    Aligning sequences to the reference and translating CDSs with Nextclade
     """
     input:
         sequences=rules.combine_samples.output.sequences,
@@ -312,7 +331,7 @@ rule genome_align:
         alignment=build_dir + "/{a_or_b}/{build_name}/{resolution}/sequences.aligned.fasta",
         translations=directory(build_dir + "/{a_or_b}/{build_name}/{resolution}/translations"),
     params:
-        genes=lambda w: config["cds"][w.build_name],
+        genes=lambda w: ",".join(get_cds(w.build_name)),
     threads: 4
     log:
         "logs/genome_align_{a_or_b}_{build_name}_{resolution}.txt"
@@ -326,7 +345,7 @@ rule genome_align:
             {input.sequences} \
             -D {input.dataset} \
             --output-fasta {output.alignment} \
-            --cds-selection {params.genes} \
+            --cds-selection {params.genes:q} \
             --output-translations "{output.translations}/{{cds}}.fasta"
         """
 
@@ -335,7 +354,7 @@ rule genome_align:
 rule cut:
     input:
         oldalignment=rules.genome_align.output.alignment,
-        reference="config/{a_or_b}reference.gbk",
+        dataset=rules.get_nextclade_dataset.output.dataset,
     output:
         slicedalignment=build_dir
         + "/{a_or_b}/{build_name}/{resolution}/{gene}_slicedalignment.fasta",
@@ -350,7 +369,7 @@ rule cut:
         python scripts/cut.py \
             --oldalignment {input.oldalignment} \
             --slicedalignment {output.slicedalignment} \
-            --reference {input.reference} \
+            --nextclade-dataset {input.dataset} \
             --gene {wildcards.gene}
         """
 
@@ -359,8 +378,7 @@ rule cut:
 rule realign:
     input:
         slicedalignment=rules.cut.output.slicedalignment,
-        reference=build_dir
-        + "/{a_or_b}/{gene}_reference.fasta",
+        dataset=rules.gene_dataset.output.dataset,
     output:
         realigned=build_dir + "/{a_or_b}/{build_name}/{resolution}/{gene}_aligned.fasta",
     log:
@@ -374,7 +392,7 @@ rule realign:
 
         augur align --nthreads {threads} \
             --sequences {input.slicedalignment} \
-            --reference-sequence {input.reference} \
+            --nextclade-dataset {input.dataset} \
             --output {output.realigned}
         """
 
@@ -383,7 +401,7 @@ rule hybrid_align:
     input:
         original=rules.genome_align.output.alignment,
         G_alignment=build_dir + "/{a_or_b}/{build_name}/{resolution}/G_aligned.fasta",
-        reference="config/{a_or_b}reference.gbk",
+        dataset=rules.get_nextclade_dataset.output.dataset,
     output:
         hybrid_alignment=build_dir
         + "/{a_or_b}/{build_name}/{resolution}/hybrid_alignment.fasta",
@@ -398,9 +416,9 @@ rule hybrid_align:
         python scripts/align_for_tree.py \
             --realign {input.G_alignment} \
             --original {input.original} \
-            --reference {input.reference} \
-            --output {output.hybrid_alignment} \
-            --build {wildcards.build_name}
+            --nextclade-dataset {input.dataset} \
+            --gene G \
+            --output {output.hybrid_alignment}
         """
 
 
@@ -408,19 +426,20 @@ def get_alignment(w):
     if w.build_name == "genome":
         return rules.hybrid_align.output.hybrid_alignment
     else:
-        gene = config["cds"][w.build_name]
+        gene = get_build_gene(w.build_name)
         return (
             build_dir
             + f"/{w.a_or_b}/{w.build_name}/{w.resolution}/{gene}_aligned.fasta"
         )
 
 
-def get_reference(w):
+def get_dataset(w):
+    """Nextclade dataset matching the coordinates of the build's alignment."""
     if w.build_name == "genome":
-        return f"config/{w.a_or_b}reference.gbk"
+        return build_dir + f"/{w.a_or_b}/nextclade_dataset"
     else:
-        gene = config["cds"][w.build_name]
-        return build_dir + f"/{w.a_or_b}/{gene}_reference.gbk"
+        gene = get_build_gene(w.build_name)
+        return build_dir + f"/{w.a_or_b}/{gene}_dataset"
 
 
 rule tree:
@@ -494,7 +513,7 @@ rule refine:
 
 
 def _get_build_distance_map_config(wildcards):
-    build_gene = config["cds"][wildcards.build_name]
+    build_gene = config["cds_distance_map"][wildcards.build_name]
     distance_config = distance_map_config[
         (distance_map_config["a_or_b"] == wildcards.a_or_b)
         & (distance_map_config["build_name"] == build_gene)
@@ -518,7 +537,7 @@ def _get_distance_attributes_by_lineage_and_segment(wildcards):
 def _get_distance_maps_by_lineage_and_segment(wildcards):
     distance_config = _get_build_distance_map_config(wildcards)
     if wildcards.build_name != "G":
-        build_gene = config["cds"][wildcards.build_name]
+        build_gene = config["cds_distance_map"][wildcards.build_name]
         return [
             f"config/distance_maps/{build_gene}/{distance_map}.json"
             for distance_map in distance_config.loc[:, "distance_map"].values
@@ -531,12 +550,12 @@ rule distances:
     input:
         tree=rules.refine.output.tree,
         distance_maps = _get_distance_maps_by_lineage_and_segment,
-        translations_done=build_dir + "/{a_or_b}/{build_name}/{resolution}/translations.done",
+        translations=build_dir + "/{a_or_b}/{build_name}/{resolution}/ancestral_translations",
     output:
         distances= build_dir + "/{a_or_b}/{build_name}/{resolution}/distances.json"
     params:
-        genes=lambda w: config["cds"][w.build_name],
-        alignments=lambda w: [f"{build_dir}/{w.a_or_b}/{w.build_name}/{w.resolution}/translations/{gene}_withInternalNodes.fasta" for gene in config["cds"][w.build_name]],
+        genes=lambda w: config["cds_distance_map"][w.build_name],
+        alignments=lambda w, input: f"{input.translations}/{config['cds_distance_map'][w.build_name]}_withInternalNodes.fasta",
         comparisons=_get_distance_comparisons_by_lineage_and_segment,
         attribute_names=_get_distance_attributes_by_lineage_and_segment,
     log:
@@ -565,20 +584,19 @@ rule ancestral:
     """
     Reconstructing ancestral sequences and mutations
       - inferring ambiguous mutations
+      - reconstructing amino acid sequences from Nextclade translations
     """
     input:
         tree=rules.refine.output.tree,
         alignment=get_alignment,
         translations=rules.genome_align.output.translations,
-        root_sequence=get_reference,
+        dataset=get_dataset,
     output:
-        node_data=build_dir + "/{a_or_b}/{build_name}/{resolution}/nt_muts.json",
-        translations_done=build_dir + "/{a_or_b}/{build_name}/{resolution}/translations.done",
+        node_data=build_dir + "/{a_or_b}/{build_name}/{resolution}/muts.json",
+        translations=directory(build_dir + "/{a_or_b}/{build_name}/{resolution}/ancestral_translations"),
     params:
         inference=config["ancestral"]["inference"],
-        genes=lambda w: config["cds"][w.build_name],
-        output_translations=lambda w: build_dir + f"/{w.a_or_b}/{w.build_name}/{w.resolution}/translations/%GENE_withInternalNodes.fasta",
-        input_translations=lambda w: build_dir + f"/{w.a_or_b}/{w.build_name}/{w.resolution}/translations/%GENE.fasta",
+        genes=lambda w: get_cds(w.build_name),
     log:
         "logs/ancestral_{a_or_b}_{build_name}_{resolution}.txt"
     benchmark:
@@ -587,45 +605,18 @@ rule ancestral:
         r"""
         exec &> >(tee {log:q})
 
+        mkdir -p {output.translations}
         augur ancestral \
             --tree {input.tree} \
             --alignment {input.alignment} \
+            --nextclade-dataset {input.dataset} \
+            --root-sequence {input.dataset}/reference.fasta \
+            --genes {params.genes:q} \
+            --translations "{input.translations}/%GENE.fasta" \
+            --output-translations "{output.translations}/%GENE_withInternalNodes.fasta" \
             --output-node-data {output.node_data} \
-            --annotation {input.root_sequence} \
-            --root-sequence {input.root_sequence} \
-            --genes {params.genes} \
-            --translations "{params.input_translations}" \
-            --output-translations "{params.output_translations}" \
-            --inference {params.inference} && touch {output.translations_done}
-        """
-
-
-rule translate:
-    """
-    Translating amino acid sequences
-    """
-    input:
-        tree=rules.refine.output.tree,
-        node_data=rules.ancestral.output.node_data,
-        reference=get_reference,
-    output:
-        node_data=build_dir + "/{a_or_b}/{build_name}/{resolution}/aa_muts.json",
-    log:
-        "logs/translate_{a_or_b}_{build_name}_{resolution}.txt"
-    benchmark:
-        "benchmarks/translate_{a_or_b}_{build_name}_{resolution}.txt"
-    params:
-        alignment_file_mask=build_dir + "/{a_or_b}/{build_name}/{resolution}/aligned_%GENE.fasta",
-    shell:
-        r"""
-        exec &> >(tee {log:q})
-
-        augur translate \
-            --tree {input.tree} \
-            --ancestral-sequences {input.node_data} \
-            --reference-sequence {input.reference} \
-            --output-node-data {output.node_data} \
-            --alignment-output {params.alignment_file_mask}
+            --report-inconsistent-translation \
+            --inference {params.inference}
         """
 
 
@@ -635,7 +626,7 @@ rule compute_f_scores_node_data:
     """
     input:
         tree_newick=rules.refine.output.tree,
-        aa_muts=rules.translate.output.node_data,
+        aa_muts=rules.ancestral.output.node_data,
         f_scores=config["f_dms_data"],
     output:
         f_scores_node_data=build_dir + "/{a_or_b}/{build_name}/{resolution}/f_scores.json"
