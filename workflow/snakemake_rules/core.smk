@@ -63,14 +63,6 @@ rule get_nextclade_dataset:
         exec &> >(tee {log:q})
 
         nextclade3 dataset get -n {params.ds_name:q} --output-dir {output.dataset}
-
-        # FIXME: The dataset annotation leaves the strand of CDSs unspecified
-        # ('.'), which Nextclade reads as forward but augur does not. Set it
-        # explicitly until this is resolved in augur or the dataset.
-        annotation={output.dataset}/genome_annotation.gff3
-        awk 'BEGIN {{FS=OFS="\t"}} !/^#/ && ($3=="CDS" || $3=="gene") && $7=="." {{$7="+"}} 1' \
-            "$annotation" > "$annotation.tmp"
-        mv "$annotation.tmp" "$annotation"
         """
 
 
