@@ -575,7 +575,26 @@ refine:
   divergence_units: mutations-per-site
 ancestral:
   inference: joint
+nextclade_dataset:
+  a: nextstrain/rsv/a/EPI_ISL_412866
+  b: nextstrain/rsv/b/EPI_ISL_1653999
 cds:
+  F: F
+  G: G
+  genome:
+  - NS1
+  - NS2
+  - N
+  - P
+  - M
+  - SH
+  - G
+  - F
+  - M2-1
+  - M2-2
+  - L
+  F-antibody-escape: F
+cds_distance_map:
   F: F
   G: G
   genome: F

@@ -1,13 +1,7 @@
 import json, argparse
 
 def get_clade_configs(name):
-    return {
-    "G_clade": {
-        "name": "G_clade",
-        "displayName": "G clades",
-        "description": "Legacy clade system by Goya et al, superseeded by the new Consortium Nomenclature."
-    },
-    }.get(name, {'name':name, "displayName":name, "description":""})
+    return {'name':name, "displayName":name, "description":""}
 
 
 if __name__=="__main__":
@@ -35,8 +29,6 @@ if __name__=="__main__":
     pathogen_json['attributes'] = {"name": f"{RSV_type}",
                                    "reference accession": args.reference,
                                    "reference name": args.reference_name}
-
-    pathogen_json['geneOrderPreference'] = ["F", "G", "L"]
 
     if len(args.clades):
         auspice_json['extensions']['nextclade']["clade_node_attrs"] =  [

@@ -4,6 +4,12 @@ We use this CHANGELOG to document breaking changes, new features, bug fixes, and
 
 ## 2026
 
+* 1 December 2026: phylogenetic - reference sequences and genome annotations are now sourced from the latest Nextclade datasets (new config `nextclade_dataset`) instead of `config/{a,b}reference.{gbk,fasta}`, which have been removed. Amino acid sequences and mutations are now reconstructed by `augur ancestral` from Nextclade translations; `augur translate` is no longer run. Requires a version of Augur supporting `--nextclade-dataset`. **This is a breaking change**.
+    * `config.cds` now lists the CDSs to translate and reconstruct for each build. Genome builds include all CDSs. The new `config.cds_distance_map` sets the CDS used for distance maps.
+    * Single-gene builds use a dataset derived from the Nextclade dataset restricted to the CDS region.
+    * Node data previously split between `nt_muts.json` and `aa_muts.json` is now in `muts.json`.
+    * M2-2 numbering follows the Nextclade annotation (starting at 8199 in RSV-A), shifting RSV-A M2-2 positions by 2 compared to before.
+
 * 15 October 2026: phylogenetic - support use of cached remote inputs
     * See https://github.com/nextstrain/shared/pull/87 for more details.
 * 5 October 2026: The `filter` section in phylogenetic workflow configuration has been replaced by `subsample`/`custom_subsample` for subsampling, and `filter_for_f_antibody_escape` for initial quality filtering. **This is a breaking change**.

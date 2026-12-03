@@ -1,5 +1,7 @@
 {
-    "shortcuts": [
+   "$schema": "https://raw.githubusercontent.com/nextstrain/nextclade/refs/heads/release/packages/nextclade-schemas/input-pathogen-json.schema.json",
+   "schemaVersion": "3.0.0",
+   "shortcuts": [
         "rsv_a",
         "nextstrain/rsv/a",
         "nextstrain/rsv/a/hRSV-A-England-397-2017"
