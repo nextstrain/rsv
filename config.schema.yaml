@@ -122,8 +122,8 @@ properties:
     properties:
       coalescent:
         type: string
-      date_inference:
-        type: string
+      confidence:
+        type: boolean
       clock_filter_iqd:
         type: number
       divergence_units:
@@ -132,8 +132,9 @@ properties:
     type: object
     additionalProperties: false
     properties:
-      inference:
+      method:
         type: string
+        enum: [marginal, parsimony]
   nextclade_dataset:
     <<: *per_subtype_map
     patternProperties:

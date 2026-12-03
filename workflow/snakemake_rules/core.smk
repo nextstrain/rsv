@@ -385,6 +385,7 @@ rule realign:
         augur align --nthreads {threads} \
             --sequences {input.slicedalignment} \
             --nextclade-dataset {input.dataset} \
+            --remove-reference \
             --output {output.realigned}
         """
 
@@ -461,10 +462,10 @@ rule tree:
 
 rule refine:
     """
-    Refining tree
+    Refining tree with TreeTime
       - estimate timetree
       - use {params.coalescent} coalescent timescale
-      - estimate {params.date_inference} node dates
+      - remove tips that deviate from the molecular clock
     """
     input:
         tree=rules.tree.output.tree,
@@ -480,27 +481,30 @@ rule refine:
     params:
         coalescent=config["refine"]["coalescent"],
         clock_filter_iqd=config["refine"]["clock_filter_iqd"],
-        date_inference=config["refine"]["date_inference"],
+        confidence="--confidence" if config["refine"]["confidence"] else "",
         strain_id=config["strain_id_field"],
         divergence_units=config["refine"]["divergence_units"],
+    threads: 4
     shell:
         r"""
         exec &> >(tee {log:q})
 
-        augur refine \
+        treetime1 timetree \
             --tree {input.tree} \
             --alignment {input.alignment} \
             --metadata {input.metadata} \
             --metadata-id-columns {params.strain_id} \
-            --output-tree {output.tree} \
-            --output-node-data {output.node_data} \
+            --date-column date \
             --coalescent {params.coalescent} \
-            --date-inference {params.date_inference} \
-            --timetree \
-            --stochastic-resolve \
-            --use-fft \
-            --clock-filter-iqd {params.clock_filter_iqd} \
-            --divergence-units {params.divergence_units}
+            {params.confidence} \
+            --clock-filter {params.clock_filter_iqd} \
+            --prune-filtered-tips \
+            --divergence-units {params.divergence_units} \
+            --output-tree-nwk {output.tree} \
+            --output-node-data {output.node_data} \
+            --jobs {threads} \
+            --verbosity info \
+            --no-progress
         """
 
 
@@ -574,9 +578,9 @@ rule distances:
 
 rule ancestral:
     """
-    Reconstructing ancestral sequences and mutations
-      - inferring ambiguous mutations
+    Reconstructing ancestral sequences and mutations with TreeTime
       - reconstructing amino acid sequences from Nextclade translations
+      - reporting mutations relative to the dataset reference
     """
     input:
         tree=rules.refine.output.tree,
@@ -586,9 +590,11 @@ rule ancestral:
     output:
         node_data=build_dir + "/{a_or_b}/{build_name}/{resolution}/muts.json",
         translations=directory(build_dir + "/{a_or_b}/{build_name}/{resolution}/ancestral_translations"),
+        root_node_data=temp(build_dir + "/{a_or_b}/{build_name}/{resolution}/muts_relative_to_root.json"),
     params:
-        inference=config["ancestral"]["inference"],
+        method=config["ancestral"]["method"],
         genes=lambda w: get_cds(w.build_name),
+    threads: 4
     log:
         "logs/ancestral_{a_or_b}_{build_name}_{resolution}.txt"
     benchmark:
@@ -597,18 +603,25 @@ rule ancestral:
         r"""
         exec &> >(tee {log:q})
 
-        mkdir -p {output.translations}
-        augur ancestral \
+        treetime1 ancestral \
             --tree {input.tree} \
             --alignment {input.alignment} \
+            --annotation {input.dataset}/genome_annotation.gff3 \
+            --cds-selection {params.genes:q} \
+            --translations "{input.translations}/{{cds}}.fasta" \
+            --allow-missing-sequences \
+            --method-anc {params.method} \
+            --output-translations "{output.translations}/{{cds}}_withInternalNodes.fasta" \
+            --output-node-data {output.root_node_data} \
+            --jobs {threads} \
+            --verbosity info \
+            --no-progress
+
+        python scripts/set_root_to_reference.py \
+            --node-data {output.root_node_data} \
+            --tree {input.tree} \
             --nextclade-dataset {input.dataset} \
-            --root-sequence {input.dataset}/reference.fasta \
-            --genes {params.genes:q} \
-            --translations "{input.translations}/%GENE.fasta" \
-            --output-translations "{output.translations}/%GENE_withInternalNodes.fasta" \
-            --output-node-data {output.node_data} \
-            --report-inconsistent-translation \
-            --inference {params.inference}
+            --output {output.node_data}
         """
 
 

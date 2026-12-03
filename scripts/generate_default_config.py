@@ -57,13 +57,13 @@ def default_config():
 
         "refine": {
             "coalescent": "opt",
-            "date_inference": "marginal",
+            "confidence": False,  # estimate 90% intervals of node dates
             "clock_filter_iqd": 4,
             "divergence_units": "mutations-per-site",
         },
 
         "ancestral": {
-            "inference": "joint",
+            "method": "marginal",  # marginal or parsimony
         },
 
         # Nextclade datasets providing the reference sequence and genome
