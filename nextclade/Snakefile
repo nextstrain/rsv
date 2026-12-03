@@ -353,7 +353,6 @@ rule export:
     output:
         auspice_json="build/{a_or_b}/{reference}/auspice.json",
     params:
-        fields="region country date",
         date=datetime.datetime.utcnow().strftime("%Y-%m-%d"),
     shell:
         """
@@ -363,7 +362,6 @@ rule export:
             --metadata-id-columns accession \
             --node-data {input.node_data}\
             --auspice-config {input.auspice_config} \
-            --color-by-metadata {params.fields} \
             --include-root-sequence-inline \
             --minify-json \
             --title "Nextclade reference tree for RSV-{wildcards.a_or_b} with root {wildcards.reference} built on {params.date}" \
