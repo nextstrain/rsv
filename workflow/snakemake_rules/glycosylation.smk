@@ -1,7 +1,7 @@
 rule glycosylation:
     input:
         tree = rules.refine.output.tree,
-        translations = rules.translate.output.node_data
+        translations = rules.ancestral.output.translations
     output:
         glycosylations = build_dir + "/{a_or_b}/{build_name}/{resolution}/glyc.json"
     log:
@@ -9,7 +9,7 @@ rule glycosylation:
     benchmark:
         "benchmarks/glycosylation_{a_or_b}_{build_name}_{resolution}.txt"
     params:
-        aa_data = build_dir + "/{a_or_b}/{build_name}/{resolution}/aligned_{build_name}.fasta"
+        aa_data = lambda w, input: f"{input.translations}/{get_build_gene(w.build_name)}_withInternalNodes.fasta"
     shell:
      r"""
      exec &> >(tee {log:q})

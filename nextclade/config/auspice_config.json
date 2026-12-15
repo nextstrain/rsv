@@ -7,7 +7,12 @@
   ],
   "data_provenance": [
     {
-      "name": "Genbank"
+      "name": "GenBank",
+      "url": "https://www.ncbi.nlm.nih.gov/genbank/"
+    },
+    {
+      "name": "Pathoplexus",
+      "url": "https://pathoplexus.org"
     }
   ],
   "colorings": [
@@ -27,16 +32,20 @@
       "type": "ordinal"
     },
     {
-      "key": "EPI_ISL",
-      "title": "EPI_ISL",
+      "key": "dataUseTerms",
+      "title": "Data use terms",
       "type": "categorical"
     }
+  ],
+  "metadata_columns": [
+    "PPX_accession",
+    "INSDC_accession",
+    "restrictedUntil"
   ],
   "filters": [
     "region",
     "country",
-    "clade_membership",
-    "G_clade"
+    "clade_membership"
   ],
   "display_defaults": {
     "color_by": "clade_membership",

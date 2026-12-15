@@ -4,8 +4,7 @@ rule clades_genome:
     """
     input:
         tree = rules.refine.output.tree,
-        aa_muts = rules.translate.output.node_data,
-        nuc_muts = rules.ancestral.output.node_data,
+        muts = rules.ancestral.output.node_data,
         clades = "config/clades_genome_{a_or_b}.tsv"
     output:
         node_data = build_dir + "/{a_or_b}/{build_name}/{resolution}/clades_genome.json"
@@ -18,7 +17,7 @@ rule clades_genome:
         exec &> >(tee {log:q})
 
         augur clades --tree {input.tree} \
-            --mutations {input.nuc_muts} {input.aa_muts} \
+            --mutations {input.muts} \
             --clades {input.clades} \
             --membership-name genome_clade \
             --label-name genome_clade \
@@ -32,8 +31,7 @@ rule clades_Goya:
     """
     input:
         tree = rules.refine.output.tree,
-        aa_muts = rules.translate.output.node_data,
-        nuc_muts = rules.ancestral.output.node_data,
+        muts = rules.ancestral.output.node_data,
         clades = "config/clades_G_{a_or_b}.tsv"
     output:
         node_data = build_dir + "/{a_or_b}/{build_name}/{resolution}/clades_G.json"
@@ -46,7 +44,7 @@ rule clades_Goya:
         exec &> >(tee {log:q})
 
         augur clades --tree {input.tree} \
-            --mutations {input.nuc_muts} {input.aa_muts} \
+            --mutations {input.muts} \
             --clades {input.clades} \
             --membership-name G_clade \
             --label-name G_clade \
@@ -59,8 +57,7 @@ rule clades_consortium:
     """
     input:
         tree = rules.refine.output.tree,
-        aa_muts = rules.translate.output.node_data,
-        nuc_muts = rules.ancestral.output.node_data,
+        muts = rules.ancestral.output.node_data,
         clades = "results/clades_consortium_{a_or_b}.tsv"
     output:
         node_data = build_dir + "/{a_or_b}/{build_name}/{resolution}/clades_consortium.json"
@@ -73,7 +70,7 @@ rule clades_consortium:
         exec &> >(tee {log:q})
 
         augur clades --tree {input.tree} \
-            --mutations {input.nuc_muts} {input.aa_muts} \
+            --mutations {input.muts} \
             --clades {input.clades} \
             --output-node-data {output.node_data}
         """

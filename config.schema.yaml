@@ -134,7 +134,19 @@ properties:
     properties:
       inference:
         type: string
+  nextclade_dataset:
+    <<: *per_subtype_map
+    patternProperties:
+      "^.*$":
+        type: string
   cds:
+    <<: *per_build_map
+    patternProperties:
+      "^.*$":
+        type: [string, array]
+        items:
+          type: string
+  cds_distance_map:
     <<: *per_build_map
     patternProperties:
       "^.*$":

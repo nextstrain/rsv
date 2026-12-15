@@ -259,7 +259,7 @@ rule ancestral:
     input:
         tree=rules.refine.output.tree,
         alignment=rules.align.output.alignment,
-        annotation="dataset_config/{a_or_b}/{reference}/reference.gbk",
+        annotation="dataset_config/{a_or_b}/{reference}/annotation.gff",
         reference="dataset_config/{a_or_b}/{reference}/reference.fasta",
     output:
         node_data="build/{a_or_b}/{reference}/muts.json",
@@ -276,6 +276,7 @@ rule ancestral:
             --infer-ambiguous \
             --genes {params.genes} \
             --annotation {input.annotation} \
+            --use-nextclade-gff-style \
             --translations {params.translations:q} \
             --root-sequence {input.reference} \
             --output-node-data {output.node_data}
@@ -352,7 +353,6 @@ rule export:
     output:
         auspice_json="build/{a_or_b}/{reference}/auspice.json",
     params:
-        fields="region country date",
         date=datetime.datetime.utcnow().strftime("%Y-%m-%d"),
     shell:
         """
@@ -362,7 +362,6 @@ rule export:
             --metadata-id-columns accession \
             --node-data {input.node_data}\
             --auspice-config {input.auspice_config} \
-            --color-by-metadata {params.fields} \
             --include-root-sequence-inline \
             --minify-json \
             --title "Nextclade reference tree for RSV-{wildcards.a_or_b} with root {wildcards.reference} built on {params.date}" \
@@ -493,6 +492,5 @@ rule clean_all:
         rm -rf auspice
         rm -rf datasets
         rm -rf data
-        rm -rf .snakemake
         """
 
