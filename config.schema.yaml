@@ -128,6 +128,18 @@ properties:
         type: number
       divergence_units:
         type: string
+      clock_rates:
+        <<: *per_build_map
+        description: >-
+          Fixed clock rate (substitutions per site per year) per build and
+          subtype. A build without an entry estimates its own rate.
+        patternProperties:
+          "^.*$":
+            <<: *per_subtype_map
+            patternProperties:
+              "^.*$":
+                type: number
+                exclusiveMinimum: 0
   ancestral:
     type: object
     additionalProperties: false
@@ -192,11 +204,6 @@ properties:
     properties:
       group_by:
         type: string
-      min_length:
-        <<: *per_build_map
-        patternProperties:
-          "^.*$":
-            type: integer
       min_coverage:
         <<: *per_build_map
         patternProperties:

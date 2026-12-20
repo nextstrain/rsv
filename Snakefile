@@ -62,7 +62,7 @@ rule clobber:
     shell:
         """
         rm -rf {params.targets}
-        rm config/clades*tsv
+        rm -f config/clades*tsv
         """
 
 if "custom_rules" in config:

@@ -60,6 +60,20 @@ def default_config():
             "confidence": False,  # estimate 90% intervals of node dates
             "clock_filter_iqd": 4,
             "divergence_units": "mutations-per-site",
+            # Fixed clock rates (substitutions per site per year) per build and
+            # subtype. The single-gene builds carry too little temporal signal
+            # at the 3y and 6y resolutions to estimate a rate: the root-to-tip
+            # regressions there reach R^2 of only 0.01-0.55 and return rates up
+            # to an order of magnitude off. Every resolution of these builds
+            # therefore uses the rate that the corresponding all-time build
+            # inferred, rounded to two significant digits. Both F builds share
+            # the mean of their two all-time rates. A build without an entry
+            # here estimates its own rate, as the genome builds do.
+            "clock_rates": {
+                "G": {"a": 1.5e-3, "b": 1.7e-3},
+                "F": {"a": 7.3e-4, "b": 7.2e-4},
+                "F-antibody-escape": {"a": 7.3e-4, "b": 7.2e-4},
+            },
         },
 
         "ancestral": {
@@ -117,16 +131,10 @@ def default_config():
         },
 
         "filter_for_f_antibody_escape": {
-            "min_length": {
-                "genome": 10000,
-                "G": 600,
-                "F": 1200,
-                "F-antibody-escape": 1200,
-            },
             "min_coverage": {
-                "genome": 0.3,
-                "G": 0.3,
-                "F": 0.3,
+                "genome": 0.75,
+                "G": 0.75,
+                "F": 0.75,
                 "F-antibody-escape": 0.75,
             },
             "resolutions": {
@@ -165,26 +173,22 @@ def subsample_config():
     builds = {
         "genome": {
             "coverage_col": "genome_coverage",
-            "min_coverage": 0.3,
-            "min_length": 10000,
+            "min_coverage": 0.75,
             "recent_max_seqs": 3000,
         },
         "G": {
             "coverage_col": "G_coverage",
-            "min_coverage": 0.3,
-            "min_length": 600,
+            "min_coverage": 0.75,
             "recent_max_seqs": 3000,
         },
         "F": {
             "coverage_col": "F_coverage",
-            "min_coverage": 0.3,
-            "min_length": 1200,
+            "min_coverage": 0.75,
             "recent_max_seqs": 3000,
         },
         "F-antibody-escape": {
             "coverage_col": "F_coverage",
             "min_coverage": 0.75,
-            "min_length": 1200,
             "recent_max_seqs": 2000,
         },
     }
@@ -207,7 +211,6 @@ def subsample_config():
                         "group_by": group_by,
                         "max_sequences": build_info["recent_max_seqs"],
                         "min_date": "1975-01-01",
-                        "min_length": build_info["min_length"],
                         "query": recent_query,
                     },
                 },
@@ -218,7 +221,6 @@ def subsample_config():
                         "group_by": group_by,
                         "max_sequences": build_info["recent_max_seqs"],
                         "min_date": "6Y",
-                        "min_length": build_info["min_length"],
                         "query": recent_query,
                     },
                     "background": {
@@ -229,7 +231,6 @@ def subsample_config():
                         "max_sequences": int(build_info["recent_max_seqs"] / 10),
                         "min_date": "12Y",
                         "max_date": "6Y",
-                        "min_length": build_info["min_length"],
                         "query": background_query,
                     },
                 },
@@ -240,7 +241,6 @@ def subsample_config():
                         "group_by": group_by,
                         "max_sequences": build_info["recent_max_seqs"],
                         "min_date": "3Y",
-                        "min_length": build_info["min_length"],
                         "query": recent_query,
                     },
                     "background": {
@@ -251,7 +251,6 @@ def subsample_config():
                         "max_sequences": int(build_info["recent_max_seqs"] / 10),
                         "min_date": "12Y",
                         "max_date": "3Y",
-                        "min_length": build_info["min_length"],
                         "query": background_query,
                     },
                 },

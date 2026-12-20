@@ -4,9 +4,12 @@ We use this CHANGELOG to document breaking changes, new features, bug fixes, and
 
 ## 2026
 
+* 19 December 2026: phylogenetic - the G, F and F-antibody-escape builds now run with a fixed clock rate instead of estimating one, set by the new `config.refine.clock_rates` (per build and subtype, in substitutions per site per year). These builds have too little temporal signal to estimate a rate at the 3y and 6y resolutions: their root-to-tip regressions reached R² of only 0.01-0.55 and returned rates up to an order of magnitude below the all-time estimates. Each build now uses the rate its own all-time build inferred, rounded to two significant digits; both F builds share the mean of their two all-time rates. The genome builds have no entry and keep estimating their rate.
+
 * 1 December 2026: phylogenetic - the timetree and ancestral reconstruction now use TreeTime 1 (`treetime1 timetree` and `treetime1 ancestral`, the Rust port of TreeTime) instead of `augur refine` and `augur ancestral`. `treetime1` must be on the `PATH`. **This is a breaking change**.
     * `config.refine.date_inference` is replaced by `config.refine.confidence` (estimate 90% intervals of node dates; default `false`).
     * `config.ancestral.inference` is replaced by `config.ancestral.method` (`marginal` or `parsimony`; default `marginal`).
+    * `refine` writes the fitted substitution model (`--output-model`), and `ancestral` reuses it (`--model-file`) instead of fitting its own.
     * Mutations are reported relative to the Nextclade dataset reference by `scripts/set_root_to_reference.py`, since TreeTime reports them relative to the inferred root.
     * The reference sequence is removed from the realigned G and F alignments, which `augur refine` previously pruned from the tree.
 

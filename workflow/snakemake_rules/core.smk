@@ -163,7 +163,6 @@ rule filter_for_f_antibody_escape:
         "benchmarks/filter_for_f_antibody_escape_{a_or_b}_{build_name}_{resolution}.txt"
     params:
         min_coverage=lambda w: f'{w.build_name.split("-")[0]}_coverage>{config["filter_for_f_antibody_escape"]["min_coverage"][w.build_name]}',
-        min_length=lambda w: config["filter_for_f_antibody_escape"]["min_length"][w.build_name],
         strain_id=config["strain_id_field"],
         min_date=lambda w: config["filter_for_f_antibody_escape"]["resolutions"][w.resolution]["min_date"],
     shell:
@@ -176,7 +175,6 @@ rule filter_for_f_antibody_escape:
             --metadata-id-columns {params.strain_id} \
             --exclude {input.exclude} \
             --exclude-where 'qc.overallStatus=bad' \
-            --min-length {params.min_length} \
             --min-date {params.min_date} \
             --output {output.sequences} \
             --query '({params.min_coverage}) & missing_data<1000'
@@ -460,12 +458,28 @@ rule tree:
         """
 
 
+def _get_clock_rate_arg(wildcards):
+    """
+    Fix the clock rate of builds that config.refine.clock_rates sets a rate for.
+
+    The single-gene builds have too little temporal signal to estimate a rate
+    at the shorter resolutions, so they all use the rate of their all-time
+    build. Builds without a configured rate estimate their own.
+    """
+    rates = config["refine"].get("clock_rates", {}).get(wildcards.build_name)
+    if not rates:
+        return ""
+    return f"--clock-rate {rates[wildcards.a_or_b]}"
+
+
 rule refine:
     """
     Refining tree with TreeTime
       - estimate timetree
       - use {params.coalescent} coalescent timescale
+      - fix the clock rate of the builds config.refine.clock_rates lists
       - remove tips that deviate from the molecular clock
+      - export the fitted substitution model for rule ancestral
     """
     input:
         tree=rules.tree.output.tree,
@@ -474,6 +488,7 @@ rule refine:
     output:
         tree=build_dir + "/{a_or_b}/{build_name}/{resolution}/tree.nwk",
         node_data=build_dir + "/{a_or_b}/{build_name}/{resolution}/branch_lengths.json",
+        model=build_dir + "/{a_or_b}/{build_name}/{resolution}/substitution_model.json",
     log:
         "logs/refine_{a_or_b}_{build_name}_{resolution}.txt"
     benchmark:
@@ -484,6 +499,7 @@ rule refine:
         confidence="--confidence" if config["refine"]["confidence"] else "",
         strain_id=config["strain_id_field"],
         divergence_units=config["refine"]["divergence_units"],
+        clock_rate=_get_clock_rate_arg,
     threads: 4
     shell:
         r"""
@@ -497,11 +513,13 @@ rule refine:
             --date-column date \
             --coalescent {params.coalescent} \
             {params.confidence} \
+            {params.clock_rate} \
             --clock-filter {params.clock_filter_iqd} \
             --prune-filtered-tips \
             --divergence-units {params.divergence_units} \
             --output-tree-nwk {output.tree} \
             --output-node-data {output.node_data} \
+            --output-model {output.model} \
             --jobs {threads} \
             --verbosity info \
             --no-progress
@@ -579,6 +597,7 @@ rule distances:
 rule ancestral:
     """
     Reconstructing ancestral sequences and mutations with TreeTime
+      - reusing the substitution model fitted by rule refine
       - reconstructing amino acid sequences from Nextclade translations
       - reporting mutations relative to the dataset reference
     """
@@ -587,6 +606,7 @@ rule ancestral:
         alignment=get_alignment,
         translations=rules.genome_align.output.translations,
         dataset=get_dataset,
+        model=rules.refine.output.model,
     output:
         node_data=build_dir + "/{a_or_b}/{build_name}/{resolution}/muts.json",
         translations=directory(build_dir + "/{a_or_b}/{build_name}/{resolution}/ancestral_translations"),
@@ -608,6 +628,8 @@ rule ancestral:
             --alignment {input.alignment} \
             --annotation {input.dataset}/genome_annotation.gff3 \
             --cds-selection {params.genes:q} \
+            --model-file {input.model} \
+            --branch-length-unit years \
             --translations "{input.translations}/{{cds}}.fasta" \
             --allow-missing-sequences \
             --method-anc {params.method} \
