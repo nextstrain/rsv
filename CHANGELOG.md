@@ -2,6 +2,13 @@
 
 We use this CHANGELOG to document breaking changes, new features, bug fixes, and config value changes that may affect both the usage of the workflows and the outputs of the workflows.
 
+## 2027
+
+* TBD: phylogenetic - sequences are now aligned before subsampling, so `subsample`/`custom_subsample` can use [proximal sampling](https://docs.nextstrain.org/en/latest/guides/bioinformatics/proximal-subsampling.html). **This is a breaking change**.
+    * The new `filter`/`custom_filter` config section holds the initial filtering applied to all sequences before alignment. It replaces the top-level `exclude` config and the per-sample `exclude`, `exclude_where` and `min_date` entries previously repeated throughout the default subsampling config.
+    * `filter_for_f_antibody_escape.min_length` and `.min_coverage` are now single values instead of per-build maps. Some filters were redundant with the new `filter` defaults and have been removed.
+    * MAFFT is now only run for `genome` and `G` builds; other gene builds use Nextclade alignment trimmed to CDS.
+
 ## 2026
 
 * 1 December 2026: phylogenetic - reference sequences and genome annotations are now sourced from the latest Nextclade datasets (new config `nextclade_dataset`) instead of `config/{a,b}reference.{gbk,fasta}`, which have been removed. Amino acid sequences and mutations are now reconstructed by `augur ancestral` from Nextclade translations; `augur translate` is no longer run. Requires a version of Augur supporting `--nextclade-dataset`. **This is a breaking change**.
